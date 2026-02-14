@@ -1,0 +1,790 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>HTML Messenger (Chat + Calls)</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial; }
+    body { margin: 0; background: #0b0d12; color: #e8e8ea; }
+    button, input { font: inherit; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 16px; }
+
+    .card { background: #121727; border: 1px solid #232a40; border-radius: 12px; padding: 16px; }
+    .row { display: flex; gap: 12px; }
+    .col { flex: 1; }
+    .muted { color: #a9afc3; }
+
+    .hidden { display: none !important; }
+
+    .auth-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 900px) { .auth-grid { grid-template-columns: 1fr; } }
+
+    label { display:block; margin-top: 10px; margin-bottom: 6px; }
+    input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; border: 1px solid #2a3350; background: #0f1423; color: #e8e8ea; }
+    button { padding: 10px 12px; border-radius: 10px; border: 1px solid #2a3350; background: #1a2240; color: #e8e8ea; cursor: pointer; }
+    button:hover { filter: brightness(1.06); }
+    button.danger { background: #3a1920; border-color: #5a2230; }
+    button.good { background: #183a2a; border-color: #2a5a40; }
+
+    .app { display: grid; grid-template-columns: 320px 1fr; gap: 12px; height: calc(100vh - 32px); }
+    @media (max-width: 900px) { .app { grid-template-columns: 1fr; height: auto; } }
+
+    .sidebar { display: flex; flex-direction: column; min-height: 0; }
+    .users { margin-top: 10px; overflow: auto; min-height: 0; border-top: 1px solid #232a40; padding-top: 10px; }
+    .user-item { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 10px; cursor: pointer; }
+    .user-item:hover { background: #0f1423; }
+    .user-item.active { background: #162042; border: 1px solid #2a3350; }
+    .avatar { width: 34px; height: 34px; border-radius: 50%; background: #2a3350; object-fit: cover; }
+    .online-dot { width: 10px; height: 10px; border-radius: 50%; background: #666; }
+    .online-dot.on { background: #2bd576; }
+    .badge { margin-left: auto; font-size: 12px; color: #ffd37a; }
+
+    .chat { display: flex; flex-direction: column; min-height: 0; }
+    .chat-header { display:flex; align-items:center; justify-content: space-between; gap: 10px; }
+    .chat-title { display:flex; align-items:center; gap: 10px; }
+    .messages { margin-top: 10px; padding-top: 10px; border-top: 1px solid #232a40; overflow: auto; min-height: 0; }
+    .msg { display:flex; gap: 10px; margin: 10px 0; }
+    .bubble { max-width: 75%; padding: 10px 12px; border-radius: 12px; border: 1px solid #2a3350; background: #0f1423; }
+    .msg.me { justify-content: flex-end; }
+    .msg.me .bubble { background: #162042; }
+    .meta { font-size: 12px; color:#a9afc3; margin-top: 4px; }
+    .composer { display:flex; gap: 10px; margin-top: 10px; }
+    .composer input { flex: 1; }
+
+    /* модалки */
+    .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding: 16px; }
+    .modal { width: min(560px, 100%); }
+
+    /* звонок */
+    .call-ui { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 900px) { .call-ui { grid-template-columns: 1fr; } }
+    video { width: 100%; background: #000; border-radius: 12px; border: 1px solid #232a40; }
+  </style>
+</head>
+
+<body>
+<div class="wrap">
+
+  <!-- AUTH -->
+  <div id="authView" class="card">
+    <h2>HTML Messenger</h2>
+    <p class="muted">Регистрация/логин + чат + звонки (WebRTC). Для звонков нужно разрешить доступ к микрофону/камере.</p>
+
+    <div class="auth-grid">
+      <div class="card">
+        <h3>Вход</h3>
+        <label>Username</label>
+        <input id="loginUsername" placeholder="например: ivan" />
+        <label>Password</label>
+        <input id="loginPassword" type="password" placeholder="••••••••" />
+        <div style="margin-top:12px; display:flex; gap:10px; align-items:center;">
+          <button id="loginBtn" class="good">Войти</button>
+          <span id="loginErr" class="muted"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Регистрация</h3>
+        <label>Username (логин)</label>
+        <input id="regUsername" placeholder="например: petya" />
+        <label>Password</label>
+        <input id="regPassword" type="password" placeholder="••••••••" />
+        <label>Nickname (отображаемое имя)</label>
+        <input id="regNickname" placeholder="например: Петя" />
+        <div style="margin-top:12px; display:flex; gap:10px; align-items:center;">
+          <button id="regBtn" class="good">Создать аккаунт</button>
+          <span id="regErr" class="muted"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- APP -->
+  <div id="appView" class="app hidden">
+    <!-- sidebar -->
+    <div class="card sidebar">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <img id="meAvatar" class="avatar" alt="me" />
+          <div>
+            <div id="meName" style="font-weight:600;">...</div>
+            <div class="muted" style="font-size:12px;" id="meUsername">@...</div>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button id="profileBtn">Профиль</button>
+          <button id="logoutBtn" class="danger">Выйти</button>
+        </div>
+      </div>
+
+      <label style="margin-top:12px;">Поиск</label>
+      <input id="userSearch" placeholder="найти пользователя..." />
+
+      <div class="users" id="usersList"></div>
+    </div>
+
+    <!-- chat -->
+    <div class="card chat">
+      <div class="chat-header">
+        <div class="chat-title">
+          <img id="peerAvatar" class="avatar" alt="peer" />
+          <div>
+            <div id="peerName" style="font-weight:600;">Выберите пользователя</div>
+            <div id="peerStatus" class="muted" style="font-size:12px;"></div>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button id="audioCallBtn">🎧 Аудио</button>
+          <button id="videoCallBtn">📹 Видео</button>
+          <button id="endCallBtn" class="danger hidden">Завершить</button>
+        </div>
+      </div>
+
+      <div class="messages" id="messages"></div>
+
+      <div class="composer">
+        <input id="msgInput" placeholder="Напишите сообщение..." disabled />
+        <button id="sendBtn" class="good" disabled>Отправить</button>
+      </div>
+      <div class="muted" style="font-size:12px; margin-top:8px;">
+        Подсказка: откройте страницу в двух разных браузерах/инкогнито, создайте 2 аккаунта и попробуйте чат/звонок.
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Profile modal -->
+<div id="profileOverlay" class="overlay hidden">
+  <div class="card modal">
+    <h3>Профиль</h3>
+    <label>Nickname</label>
+    <input id="profileNickname" />
+    <label>Avatar (картинка)</label>
+    <input id="profileAvatarFile" type="file" accept="image/*" />
+    <div style="display:flex; align-items:center; gap:12px; margin-top:10px;">
+      <img id="profileAvatarPreview" class="avatar" alt="preview" />
+      <button id="removeAvatarBtn" class="danger">Убрать аватар</button>
+    </div>
+    <div style="display:flex; gap:10px; margin-top:14px; align-items:center;">
+      <button id="saveProfileBtn" class="good">Сохранить</button>
+      <button id="closeProfileBtn">Закрыть</button>
+      <span id="profileErr" class="muted"></span>
+    </div>
+  </div>
+</div>
+
+<!-- Incoming call modal -->
+<div id="incomingOverlay" class="overlay hidden">
+  <div class="card modal">
+    <h3>Входящий звонок</h3>
+    <p id="incomingText" class="muted"></p>
+    <div style="display:flex; gap:10px; margin-top:14px;">
+      <button id="acceptCallBtn" class="good">Принять</button>
+      <button id="rejectCallBtn" class="danger">Отклонить</button>
+    </div>
+  </div>
+</div>
+
+<!-- Call overlay -->
+<div id="callOverlay" class="overlay hidden">
+  <div class="card modal">
+    <h3 id="callTitle">Звонок</h3>
+    <div class="call-ui">
+      <div>
+        <div class="muted" style="margin-bottom:6px;">Вы</div>
+        <video id="localVideo" autoplay playsinline muted></video>
+      </div>
+      <div>
+        <div class="muted" style="margin-bottom:6px;">Собеседник</div>
+        <video id="remoteVideo" autoplay playsinline></video>
+      </div>
+    </div>
+    <div class="muted" style="font-size:12px; margin-top:10px;">
+      Если видео не нужно — используйте “Аудио”. Для продакшена обычно нужен TURN-сервер.
+    </div>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+  // -------------------------
+  // helpers
+  // -------------------------
+  const $ = (id) => document.getElementById(id);
+
+  function escapeText(s) { return String(s); } // текст вставляем через textContent, XSS не будет
+
+  async function api(path, method = "GET", body) {
+    const token = localStorage.getItem("token") || "";
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = "Bearer " + token;
+
+    const res = await fetch(path, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+    return data;
+  }
+
+  function setView(which) {
+    $("authView").classList.toggle("hidden", which !== "auth");
+    $("appView").classList.toggle("hidden", which !== "app");
+  }
+
+  function fmtTime(ts) {
+    const d = new Date(ts);
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return `${hh}:${mm}`;
+  }
+
+  // -------------------------
+  // state
+  // -------------------------
+  let me = null;
+  let users = [];
+  let presence = new Set();
+  let socket = null;
+
+  let activePeerId = null;
+  const unread = new Map(); // peerId -> count
+
+  // Call state
+  let call = {
+    pc: null,
+    localStream: null,
+    remoteStream: null,
+    peerId: null,
+    media: null,
+    isCaller: false
+  };
+
+  let incoming = null; // {from, offer, media}
+
+  // -------------------------
+  // UI rendering
+  // -------------------------
+  function setMeUI() {
+    $("meName").textContent = me?.nickname || "...";
+    $("meUsername").textContent = "@" + (me?.username || "...");
+    $("meAvatar").src = me?.avatar || "";
+    if (!me?.avatar) $("meAvatar").removeAttribute("src");
+  }
+
+  function getUserById(id) {
+    return users.find(u => u.id === id);
+  }
+
+  function renderUsersList() {
+    const q = ($("userSearch").value || "").trim().toLowerCase();
+    const list = $("usersList");
+    list.innerHTML = "";
+
+    const filtered = users
+      .filter(u => u.id !== me.id)
+      .filter(u => !q || (u.nickname || "").toLowerCase().includes(q) || (u.username || "").toLowerCase().includes(q))
+      .sort((a,b) => (presence.has(b.id) - presence.has(a.id)) || (a.nickname || "").localeCompare(b.nickname || ""));
+
+    for (const u of filtered) {
+      const row = document.createElement("div");
+      row.className = "user-item" + (u.id === activePeerId ? " active" : "");
+      row.onclick = () => selectPeer(u.id);
+
+      const img = document.createElement("img");
+      img.className = "avatar";
+      if (u.avatar) img.src = u.avatar;
+
+      const dot = document.createElement("div");
+      dot.className = "online-dot" + (presence.has(u.id) ? " on" : "");
+
+      const name = document.createElement("div");
+      name.style.display = "flex";
+      name.style.flexDirection = "column";
+      const n1 = document.createElement("div");
+      n1.textContent = u.nickname || u.username;
+      const n2 = document.createElement("div");
+      n2.textContent = "@" + u.username;
+      n2.className = "muted";
+      n2.style.fontSize = "12px";
+      name.appendChild(n1);
+      name.appendChild(n2);
+
+      row.appendChild(img);
+      row.appendChild(dot);
+      row.appendChild(name);
+
+      const cnt = unread.get(u.id) || 0;
+      if (cnt > 0) {
+        const b = document.createElement("div");
+        b.className = "badge";
+        b.textContent = "● " + cnt;
+        row.appendChild(b);
+      }
+
+      list.appendChild(row);
+    }
+  }
+
+  function setPeerUI(peerId) {
+    const u = getUserById(peerId);
+    $("peerName").textContent = u ? (u.nickname || u.username) : "Пользователь";
+    $("peerStatus").textContent = u ? (presence.has(peerId) ? "онлайн" : "оффлайн") : "";
+    $("peerAvatar").src = u?.avatar || "";
+    if (!u?.avatar) $("peerAvatar").removeAttribute("src");
+
+    $("msgInput").disabled = !peerId;
+    $("sendBtn").disabled = !peerId;
+  }
+
+  function clearMessages() {
+    $("messages").innerHTML = "";
+  }
+
+  function addMessageToUI(msg) {
+    const row = document.createElement("div");
+    row.className = "msg" + (msg.fromId === me.id ? " me" : "");
+
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+
+    const txt = document.createElement("div");
+    txt.textContent = msg.text; // безопасно (textContent)
+    bubble.appendChild(txt);
+
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = fmtTime(msg.ts);
+    bubble.appendChild(meta);
+
+    row.appendChild(bubble);
+    $("messages").appendChild(row);
+  }
+
+  function scrollMessagesDown() {
+    const el = $("messages");
+    el.scrollTop = el.scrollHeight;
+  }
+
+  // -------------------------
+  // chat logic
+  // -------------------------
+  async function selectPeer(peerId) {
+    activePeerId = peerId;
+    unread.set(peerId, 0);
+    renderUsersList();
+    setPeerUI(peerId);
+    clearMessages();
+
+    try {
+      const data = await api("/api/messages/" + peerId);
+      for (const m of data.messages) addMessageToUI(m);
+      scrollMessagesDown();
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  function sendMessage() {
+    const peerId = activePeerId;
+    const text = ($("msgInput").value || "").trim();
+    if (!peerId || !text) return;
+
+    socket.emit("message", { to: peerId, text });
+    $("msgInput").value = "";
+  }
+
+  // -------------------------
+  // profile
+  // -------------------------
+  let pendingAvatarDataUrl = undefined;
+
+  function openProfile() {
+    $("profileErr").textContent = "";
+    $("profileNickname").value = me.nickname || "";
+    pendingAvatarDataUrl = undefined;
+
+    $("profileAvatarPreview").src = me.avatar || "";
+    if (!me.avatar) $("profileAvatarPreview").removeAttribute("src");
+
+    $("profileOverlay").classList.remove("hidden");
+  }
+
+  function closeProfile() {
+    $("profileOverlay").classList.add("hidden");
+  }
+
+  async function saveProfile() {
+    $("profileErr").textContent = "";
+    const nickname = ($("profileNickname").value || "").trim();
+
+    try {
+      const body = { nickname };
+      if (pendingAvatarDataUrl !== undefined) body.avatar = pendingAvatarDataUrl;
+
+      const data = await api("/api/profile", "POST", body);
+      me = data.user;
+      setMeUI();
+      closeProfile();
+
+      // обновим users list
+      await refreshUsers();
+      renderUsersList();
+      if (activePeerId) setPeerUI(activePeerId);
+    } catch (e) {
+      $("profileErr").textContent = e.message;
+    }
+  }
+
+  // -------------------------
+  // Calls (WebRTC)
+  // -------------------------
+  function getIceConfig() {
+    return {
+      iceServers: [
+        { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }
+      ]
+    };
+  }
+
+  async function ensureMedia(media) {
+    const constraints = media === "audio"
+      ? { audio: true, video: false }
+      : { audio: true, video: true };
+
+    return await navigator.mediaDevices.getUserMedia(constraints);
+  }
+
+  function showCallUI(title) {
+    $("callTitle").textContent = title;
+    $("callOverlay").classList.remove("hidden");
+    $("endCallBtn").classList.remove("hidden");
+  }
+
+  function hideCallUI() {
+    $("callOverlay").classList.add("hidden");
+    $("endCallBtn").classList.add("hidden");
+    $("localVideo").srcObject = null;
+    $("remoteVideo").srcObject = null;
+  }
+
+  function cleanupCall() {
+    try { call.pc?.close(); } catch {}
+    call.pc = null;
+
+    if (call.localStream) {
+      call.localStream.getTracks().forEach(t => t.stop());
+    }
+    call.localStream = null;
+
+    call.remoteStream = null;
+    call.peerId = null;
+    call.media = null;
+    call.isCaller = false;
+
+    hideCallUI();
+  }
+
+  async function startCall(media) {
+    if (!activePeerId) {
+      alert("Сначала выберите пользователя слева.");
+      return;
+    }
+    if (call.pc) {
+      alert("Вы уже в звонке.");
+      return;
+    }
+
+    const peerId = activePeerId;
+
+    try {
+      call.media = media;
+      call.peerId = peerId;
+      call.isCaller = true;
+
+      call.localStream = await ensureMedia(media);
+      $("localVideo").srcObject = call.localStream;
+
+      call.pc = new RTCPeerConnection(getIceConfig());
+
+      call.pc.onicecandidate = (e) => {
+        if (e.candidate) socket.emit("call:ice", { to: peerId, candidate: e.candidate });
+      };
+
+      call.pc.ontrack = (e) => {
+        if (!call.remoteStream) call.remoteStream = new MediaStream();
+        call.remoteStream.addTrack(e.track);
+        $("remoteVideo").srcObject = call.remoteStream;
+      };
+
+      for (const track of call.localStream.getTracks()) {
+        call.pc.addTrack(track, call.localStream);
+      }
+
+      showCallUI(media === "audio" ? "Аудио звонок..." : "Видео звонок...");
+
+      const offer = await call.pc.createOffer();
+      await call.pc.setLocalDescription(offer);
+
+      socket.emit("call:offer", { to: peerId, offer: call.pc.localDescription, media });
+    } catch (e) {
+      console.error(e);
+      alert("Не удалось начать звонок: " + e.message);
+      cleanupCall();
+    }
+  }
+
+  async function acceptIncomingCall() {
+    if (!incoming) return;
+    if (call.pc) {
+      // занято — отклоним
+      socket.emit("call:reject", { to: incoming.from });
+      incoming = null;
+      $("incomingOverlay").classList.add("hidden");
+      return;
+    }
+
+    const { from, offer, media } = incoming;
+    incoming = null;
+    $("incomingOverlay").classList.add("hidden");
+
+    try {
+      call.media = media;
+      call.peerId = from;
+      call.isCaller = false;
+
+      call.localStream = await ensureMedia(media);
+      $("localVideo").srcObject = call.localStream;
+
+      call.pc = new RTCPeerConnection(getIceConfig());
+
+      call.pc.onicecandidate = (e) => {
+        if (e.candidate) socket.emit("call:ice", { to: from, candidate: e.candidate });
+      };
+
+      call.pc.ontrack = (e) => {
+        if (!call.remoteStream) call.remoteStream = new MediaStream();
+        call.remoteStream.addTrack(e.track);
+        $("remoteVideo").srcObject = call.remoteStream;
+      };
+
+      for (const track of call.localStream.getTracks()) {
+        call.pc.addTrack(track, call.localStream);
+      }
+
+      showCallUI(media === "audio" ? "Аудио звонок" : "Видео звонок");
+
+      await call.pc.setRemoteDescription(offer);
+      const answer = await call.pc.createAnswer();
+      await call.pc.setLocalDescription(answer);
+
+      socket.emit("call:answer", { to: from, answer: call.pc.localDescription });
+    } catch (e) {
+      console.error(e);
+      alert("Не удалось принять звонок: " + e.message);
+      cleanupCall();
+    }
+  }
+
+  function rejectIncomingCall() {
+    if (!incoming) return;
+    socket.emit("call:reject", { to: incoming.from });
+    incoming = null;
+    $("incomingOverlay").classList.add("hidden");
+  }
+
+  function hangup() {
+    if (!call.pc) return;
+    const to = call.peerId;
+    cleanupCall();
+    if (to) socket.emit("call:end", { to });
+  }
+
+  // -------------------------
+  // bootstrap
+  // -------------------------
+  async function refreshUsers() {
+    const data = await api("/api/users");
+    users = data.users;
+  }
+
+  async function connectSocket() {
+    const token = localStorage.getItem("token");
+    socket = io({ auth: { token } });
+
+    socket.on("connect_error", (err) => {
+      console.error("socket error:", err.message);
+    });
+
+    socket.on("presence", (onlineIds) => {
+      presence = new Set(onlineIds);
+      renderUsersList();
+      if (activePeerId) setPeerUI(activePeerId);
+    });
+
+    socket.on("message", (msg) => {
+      // если это сообщение относится к активному диалогу — покажем
+      const related =
+        (msg.fromId === me.id && msg.toId === activePeerId) ||
+        (msg.fromId === activePeerId && msg.toId === me.id);
+
+      if (related) {
+        addMessageToUI(msg);
+        scrollMessagesDown();
+      } else {
+        // иначе увеличим unread
+        const other = (msg.fromId === me.id) ? msg.toId : msg.fromId;
+        unread.set(other, (unread.get(other) || 0) + 1);
+        renderUsersList();
+      }
+    });
+
+    socket.on("call:offer", (data) => {
+      // входящий звонок
+      if (call.pc) {
+        socket.emit("call:reject", { to: data.from });
+        return;
+      }
+
+      incoming = { from: data.from, offer: data.offer, media: data.media };
+      const u = getUserById(data.from);
+      $("incomingText").textContent =
+        `${u ? (u.nickname || u.username) : "Пользователь"} звонит вам (${data.media === "audio" ? "аудио" : "видео"})`;
+      $("incomingOverlay").classList.remove("hidden");
+    });
+
+    socket.on("call:answer", async (data) => {
+      if (!call.pc) return;
+      if (data.from !== call.peerId) return;
+      try {
+        await call.pc.setRemoteDescription(data.answer);
+      } catch (e) {
+        console.error(e);
+      }
+    });
+
+    socket.on("call:ice", async (data) => {
+      if (!call.pc) return;
+      if (data.from !== call.peerId) return;
+      try {
+        await call.pc.addIceCandidate(data.candidate);
+      } catch (e) {
+        console.error(e);
+      }
+    });
+
+    socket.on("call:end", (data) => {
+      if (call.peerId === data.from) {
+        alert("Собеседник завершил звонок.");
+        cleanupCall();
+      }
+    });
+
+    socket.on("call:reject", (data) => {
+      if (call.peerId === data.from) {
+        alert("Звонок отклонён.");
+        cleanupCall();
+      }
+    });
+  }
+
+  async function bootstrap() {
+    try {
+      const data = await api("/api/me");
+      me = data.user;
+
+      setView("app");
+      setMeUI();
+
+      await refreshUsers();
+      renderUsersList();
+      setPeerUI(null);
+
+      await connectSocket();
+    } catch (e) {
+      // токен плохой
+      localStorage.removeItem("token");
+      setView("auth");
+    }
+  }
+
+  // -------------------------
+  // events
+  // -------------------------
+  $("loginBtn").onclick = async () => {
+    $("loginErr").textContent = "";
+    try {
+      const username = $("loginUsername").value.trim();
+      const password = $("loginPassword").value;
+      const data = await api("/api/login", "POST", { username, password });
+      localStorage.setItem("token", data.token);
+      await bootstrap();
+    } catch (e) {
+      $("loginErr").textContent = e.message;
+    }
+  };
+
+  $("regBtn").onclick = async () => {
+    $("regErr").textContent = "";
+    try {
+      const username = $("regUsername").value.trim();
+      const password = $("regPassword").value;
+      const nickname = $("regNickname").value.trim();
+      const data = await api("/api/register", "POST", { username, password, nickname });
+      localStorage.setItem("token", data.token);
+      await bootstrap();
+    } catch (e) {
+      $("regErr").textContent = e.message;
+    }
+  };
+
+  $("logoutBtn").onclick = () => {
+    localStorage.removeItem("token");
+    location.reload();
+  };
+
+  $("userSearch").oninput = () => renderUsersList();
+
+  $("sendBtn").onclick = sendMessage;
+  $("msgInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") sendMessage();
+  });
+
+  $("profileBtn").onclick = openProfile;
+  $("closeProfileBtn").onclick = closeProfile;
+  $("saveProfileBtn").onclick = saveProfile;
+
+  $("profileAvatarFile").addEventListener("change", () => {
+    const file = $("profileAvatarFile").files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      pendingAvatarDataUrl = reader.result; // data:image/... base64
+      $("profileAvatarPreview").src = pendingAvatarDataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  $("removeAvatarBtn").onclick = () => {
+    pendingAvatarDataUrl = null; // удалим
+    $("profileAvatarPreview").removeAttribute("src");
+  };
+
+  $("audioCallBtn").onclick = () => startCall("audio");
+  $("videoCallBtn").onclick = () => startCall("video");
+  $("endCallBtn").onclick = hangup;
+
+  $("acceptCallBtn").onclick = acceptIncomingCall;
+  $("rejectCallBtn").onclick = rejectIncomingCall;
+
+  // start
+  bootstrap();
+</script>
+</body>
+</html>
